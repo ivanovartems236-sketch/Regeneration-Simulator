@@ -7,7 +7,7 @@ uniform vec4 wounds[32];
 uniform float progress[32];
 varying vec3 local_pos;
 void vertex() {
-	local_pos = VERTEX;
+	local_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 void fragment() {
 	if (layer > 0) {
@@ -16,7 +16,7 @@ void fragment() {
 			float healing = smoothstep(start, start + 0.56, progress[i]);
 			float radius = wounds[i].w * (1.0 - healing);
 			vec3 p = wounds[i].xyz;
-			p.xz = normalize(p.xz) * length(local_pos.xz);
+			radius *= 1.0 + float(3 - layer) * 0.35;
 			if (distance(local_pos, p) < radius) { discard; }
 		}
 	}
