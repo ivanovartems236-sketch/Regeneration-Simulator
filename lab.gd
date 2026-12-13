@@ -93,7 +93,7 @@ func ellipsoid(center: Vector3, radii: Vector3, mat: ShaderMaterial) -> void:
 	add_child(instance)
 	instance.position = center
 	instance.scale = radii*2.0
-	if mat == layers[3]:
+	if int(mat.get_shader_parameter("layer")) == 3:
 		instance.create_trimesh_collision()
 
 func part(a: Vector3, b: Vector3, ra: float, rb: float, mat: ShaderMaterial) -> void:
@@ -110,7 +110,7 @@ func part(a: Vector3, b: Vector3, ra: float, rb: float, mat: ShaderMaterial) -> 
 	instance.quaternion = Quaternion(Vector3.UP,(a-b).normalized())
 	ellipsoid(a,Vector3.ONE*ra,mat)
 	ellipsoid(b,Vector3.ONE*rb,mat)
-	if mat == layers[3]:
+	if int(mat.get_shader_parameter("layer")) == 3:
 		instance.create_trimesh_collision()
 
 func _unhandled_input(event: InputEvent) -> void:
