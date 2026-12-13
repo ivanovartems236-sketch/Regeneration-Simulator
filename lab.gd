@@ -6,13 +6,16 @@ var ages: Array[float] = []
 var duration := 3.0
 var camera: Camera3D
 var status: Label
-var rng := RandomNumberGenerator.new()
+var yaw := 0.6
+var pitch := 0.2
+var zoom := 4.5
+var target := Vector3(0, -0.3, 0)
+var depth := 0.16
 
 func _ready() -> void:
 	camera = Camera3D.new()
 	add_child(camera)
-	camera.position = Vector3(3, 2, 4)
-	camera.look_at(Vector3.ZERO)
+	update_camera()
 	camera.current = true
 	var light := DirectionalLight3D.new()
 	add_child(light)
@@ -26,10 +29,7 @@ func _ready() -> void:
 	env.environment.ambient_light_color = Color.WHITE
 	env.environment.ambient_light_energy = 0.6
 	add_child(env)
-	make_layer(0.13, Color("#b5c3cf"), 0)
-	make_layer(0.22, Color("#a65c60"), 1)
-	make_layer(0.25, Color("#dfbc8e"), 2)
-	make_layer(0.28, Color("#c99879"), 3)
+	build_arm()
 	var ui := CanvasLayer.new()
 	add_child(ui)
 	status = Label.new()
@@ -44,41 +44,95 @@ func _ready() -> void:
 	slider.step = 0.5
 	slider.value = duration
 	slider.value_changed.connect(func(v: float): duration = v)
+	var size_slider := HSlider.new()
+	ui.add_child(size_slider)
+	size_slider.position = Vector2(20, 130)
+	size_slider.size = Vector2(250, 30)
+	size_slider.min_value = 0.05
+	size_slider.max_value = 0.35
+	size_slider.step = 0.01
+	size_slider.value = depth
+	size_slider.value_changed.connect(func(v: float): depth = v)
 
-func make_layer(radius: float, color: Color, index: int) -> void:
+func update_camera() -> void:
+	camera.position = target + Vector3(sin(yaw)*cos(pitch), sin(pitch), cos(yaw)*cos(pitch))*zoom
+	camera.look_at(target)
+
+func build_arm() -> void:
+	for i in range(4):
+		var mat := ShaderMaterial.new()
+		mat.shader = preload("res://tissue.gdshader")
+		mat.set_shader_parameter("tissue_color", [Color("#bac9d6"), Color("#a65c60"), Color("#dfbc8e"), Color("#c99879")][i])
+		mat.set_shader_parameter("layer", i)
+		layers.append(mat)
+		var scale_factor: float = [0.42, 0.78, 0.90, 1.0][i]
+		if i == 0:
+			part(Vector3(-0.085,0.12,0), Vector3(-0.055,-0.75,0), 0.055, 0.065, mat)
+			part(Vector3(0.085,0.12,0), Vector3(0.055,-0.75,0), 0.055, 0.065, mat)
+		else:
+			part(Vector3(0,0.78,0), Vector3(0,0.08,0), 0.27*scale_factor, 0.22*scale_factor, mat)
+			part(Vector3(0,0.12,0), Vector3(0,-0.76,0), 0.23*scale_factor, 0.12*scale_factor, mat)
+		ellipsoid(Vector3(0,-0.93,0), Vector3(0.19,0.25,0.095)*scale_factor, mat)
+		for f in range(4):
+			var x := -0.135 + f*0.09
+			var start := Vector3(x,-1.08,0)
+			var mid := start + Vector3((f-1.5)*0.012,-0.18 - (0.03 if f == 1 else 0.0),0.015)
+			var tip := mid + Vector3(0,-0.14,0.025)
+			part(start,mid,0.047*scale_factor,0.041*scale_factor,mat)
+			part(mid,tip,0.041*scale_factor,0.032*scale_factor,mat)
+		part(Vector3(-0.14,-0.84,0),Vector3(-0.29,-1.02,0.03),0.067*scale_factor,0.049*scale_factor,mat)
+		part(Vector3(-0.29,-1.02,0.03),Vector3(-0.34,-1.15,0.04),0.049*scale_factor,0.037*scale_factor,mat)
+
+func ellipsoid(center: Vector3, radii: Vector3, mat: ShaderMaterial) -> void:
+	var mesh := SphereMesh.new()
+	mesh.radial_segments = 32
+	mesh.rings = 16
 	var instance := MeshInstance3D.new()
-	var mesh := CapsuleMesh.new()
-	mesh.radius = radius
-	mesh.height = 1.8 + radius
-	mesh.radial_segments = 64
-	mesh.rings = 32
 	instance.mesh = mesh
-	var mat := ShaderMaterial.new()
-	mat.shader = preload("res://tissue.gdshader")
-	mat.set_shader_parameter("tissue_color", color)
-	mat.set_shader_parameter("layer", index)
 	instance.material_override = mat
 	add_child(instance)
-	layers.append(mat)
+	instance.position = center
+	instance.scale = radii*2.0
+	if mat == layers[3]:
+		instance.create_trimesh_collision()
+
+func part(a: Vector3, b: Vector3, ra: float, rb: float, mat: ShaderMaterial) -> void:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = ra
+	mesh.bottom_radius = rb
+	mesh.height = a.distance_to(b)
+	mesh.radial_segments = 32
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	instance.material_override = mat
+	add_child(instance)
+	instance.position = (a+b)*0.5
+	instance.quaternion = Quaternion(Vector3.UP,(a-b).normalized())
+	ellipsoid(a,Vector3.ONE*ra,mat)
+	ellipsoid(b,Vector3.ONE*rb,mat)
+	if mat == layers[3]:
+		instance.create_trimesh_collision()
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var origin := camera.project_ray_origin(event.position)
-		var ray := camera.project_ray_normal(event.position)
-		# Analytic intersection with the central cylindrical section.
-		var a := ray.x * ray.x + ray.z * ray.z
-		if a < 0.00001:
-			return
-		var b := 2.0 * (origin.x * ray.x + origin.z * ray.z)
-		var c := origin.x * origin.x + origin.z * origin.z - 0.28 * 0.28
-		var d := b*b - 4.0*a*c
-		if d < 0.0:
-			return
-		var t := (-b - sqrt(d))/(2.0*a)
-		var p := origin + ray*t
-		if t > 0.0 and abs(p.y) < 0.7 and wounds.size() < 32:
-			wounds.append(Vector4(p.x,p.y,p.z,0.16))
-			ages.append(0.0)
+	if event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+		yaw -= event.relative.x*0.008
+		pitch = clampf(pitch + event.relative.y*0.008,-1.3,1.3)
+		update_camera()
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			zoom = maxf(1.0,zoom-0.25)
+			update_camera()
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			zoom = minf(8.0,zoom+0.25)
+			update_camera()
+		elif event.button_index == MOUSE_BUTTON_LEFT and wounds.size() < 32:
+			var origin := camera.project_ray_origin(event.position)
+			var ray := camera.project_ray_normal(event.position)
+			var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(origin,origin+ray*20.0))
+			if not hit.is_empty():
+				var p: Vector3 = hit.position
+				wounds.append(Vector4(p.x,p.y,p.z,depth))
+				ages.append(0.0)
 	if event is InputEventKey and event.pressed and event.keycode == KEY_R:
 		wounds.clear()
 		ages.clear()
@@ -98,4 +152,4 @@ func _process(delta: float) -> void:
 		mat.set_shader_parameter("wounds", packed)
 		mat.set_shader_parameter("progress", progress)
 		mat.set_shader_parameter("wound_count", wounds.size())
-	status.text = "Regeneration lab | Click forearm | R: reset\nWounds: %d / 32 | Duration: %.1fs | FPS: %d" % [wounds.size(),duration,Engine.get_frames_per_second()]
+	status.text = "Regeneration lab | LMB: damage | RMB: orbit | Wheel: zoom | R: reset\nWounds: %d / 32 | Duration: %.1fs | FPS: %d" % [wounds.size(),duration,Engine.get_frames_per_second()]
